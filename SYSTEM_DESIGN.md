@@ -1,6 +1,6 @@
 # System design
 
-LastmileOS is a three-surface application: customer ordering/tracking, agent execution, and an admin control room. Browser traffic reaches route handlers on the application runtime. Identity comes from the hosting platform, but authorization is application-owned: the stable identity subject is mapped to a user row with `customer`, `agent`, or `admin` role. This keeps role checks server-side and makes a user’s order history portable across browser sessions.
+LastmileOS is a three-surface application: customer ordering/tracking, agent execution, and an admin control room. Browser traffic reaches standard Next.js route handlers on Vercel. Customers register with email and password; passwords are salted and hashed with Node’s scrypt function, while signed, HTTP-only cookies carry short-lived user and role claims. Every sensitive route verifies the session and role on the server against the Postgres `users` record.
 
 ## Rate calculation engine
 
@@ -18,4 +18,4 @@ Failure is a first-class state, not a comment. A failed scan carries a reason an
 
 ## Data and resilience
 
-Cloudflare D1 stores relational operational data with indexes matching real queue and tracking queries. The design separates mutable current state (`orders`, `agents`) from immutable history and notification records. Notification delivery should run through an outbox worker in production: write the status event and notification job in one transaction, then retry external email/SMS without delaying the customer-facing status update. This preserves a reliable audit trail even if a third-party provider is temporarily unavailable.
+Neon Postgres stores relational operational data with indexes matching real queue and tracking queries. The design separates mutable current state (`orders`, `agents`) from immutable history and notification records. Notification delivery should run through an outbox worker in production: write the status event and notification job in one transaction, then retry external email/SMS without delaying the customer-facing status update. This preserves a reliable audit trail even if a third-party provider is temporarily unavailable.

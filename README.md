@@ -46,11 +46,11 @@ Start the application:
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000). The operations dashboard works immediately. For a production-equivalent backend, provision the D1 binding from `.openai/hosting.json`, apply the included migration, and seed business configuration.
+Open [http://localhost:3000](http://localhost:3000). For the full API, create a Neon Postgres integration in Vercel, set `DATABASE_URL` and `SESSION_SECRET`, apply the included migration, and seed business configuration.
 
 ### Database setup
 
-The initial D1/SQLite migration is checked in at `drizzle/0001_initial.sql`. Apply it to your configured D1 database, then seed:
+The initial Postgres migration is checked in at `drizzle/0001_initial.sql`. Apply it to your Neon database, then seed:
 
 1. An admin, a customer, and an agent in `users`.
 2. Zones and postal-code areas.
@@ -122,7 +122,7 @@ A live order may transition to `failed`. A customer can request a new date, movi
 
 ```text
 app/                 Dashboard and API route handlers
-db/schema.ts         Drizzle D1/SQLite data model
+db/schema.ts         Drizzle Postgres data model
 drizzle/             Checked-in database migration
 lib/rate-engine.ts   Volumetric pricing and distance calculations
 lib/notifications.ts Email/SMS provider adapter
@@ -131,4 +131,4 @@ SYSTEM_DESIGN.md     Architecture write-up
 
 ## Deployment
 
-The project is configured for Sites/Cloudflare Workers-compatible deployment through `.openai/hosting.json`. Retain that file, configure production secrets in the hosting provider, apply the D1 migration, then publish the built project.
+Import the GitHub repository into Vercel, install the Neon Postgres Marketplace integration, set the values from `.env.example`, apply `drizzle/0001_initial.sql`, and deploy. Vercel auto-detects the standard Next.js build.
