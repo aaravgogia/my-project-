@@ -1,5 +1,9 @@
 # LastmileOS — Delivery Management Platform
 
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-Open%20App-315fee?style=for-the-badge)](https://my-project-lovat-mu-83.vercel.app/)
+
+## [View the live application →](https://my-project-lovat-mu-83.vercel.app/)
+
 LastmileOS is a full-stack last-mile delivery operations platform. It provides zone-aware quotes, B2B/B2C rate cards, COD pricing, nearest-agent assignment, delivery tracking, failed-delivery recovery, and notification-provider hooks.
 
 ## Features
