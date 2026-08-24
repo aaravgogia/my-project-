@@ -1,62 +1,134 @@
-# LastmileOS
+# LastmileOS — Delivery Management Platform
 
-A delivery-management platform for zone-aware quotes, dispatch, status tracking, and failed-delivery recovery. The included dashboard is a polished operations demo; the route handlers and D1 schema provide the production backend contract.
+LastmileOS is a full-stack last-mile delivery operations platform. It provides zone-aware quotes, B2B/B2C rate cards, COD pricing, nearest-agent assignment, delivery tracking, failed-delivery recovery, and notification-provider hooks.
 
-## Quick start
+## Features
 
-1. Install Node 22.13+ and run `npm install`.
-2. Copy `.env.example` to `.env.local` and add Resend/Twilio credentials if notifications should leave the queue.
-3. Run `npm run db:generate`, apply the generated D1 migration, then seed zones, areas, rate cards, users, and agents.
-4. Run `npm run dev` and open `http://localhost:3000`.
+- Zone/area configuration with postal-code resolution
+- Configurable intra/inter-zone B2B and B2C rate cards
+- Volumetric billing: `L × B × H ÷ 5000`; higher of actual or volumetric weight is billed
+- Configurable COD surcharge by order type
+- Customer/admin ordering and price preview before confirmation
+- Nearest available agent assignment using Haversine distance and active load
+- Role-aware API authorization for customer, agent, and admin roles
+- Immutable tracking-event history, failure recovery, and rescheduling
+- Resend email and Twilio SMS provider adapter
 
-For a Sites deployment, retain `.openai/hosting.json` (it declares the `DB` D1 binding), set runtime variables in the hosting dashboard, then publish through the configured Sites flow.
+## Run on another machine
 
-## Roles
+### Prerequisites
 
-| Role | Allowed actions |
-| --- | --- |
-| Customer | Register/sign in, quote and place own orders, view tracking, request a new date after failure. |
-| Delivery agent | View assigned jobs and perform valid lifecycle updates. |
-| Admin | Manage zones, areas, rates and COD fees; create for a customer, set any status, and manually/automatically assign. |
+- Git 2.40 or later
+- Node.js **22.13+** (Node 22 LTS recommended)
+- npm 10+
 
-The app uses the hosting identity header for sign-in and maps `auth_subject` to the `users` table. All authorization checks live in server handlers; the role selector in the demo UI is presentation-only.
+### Setup
+
+```bash
+git clone <your-github-repository-url>
+cd lastmileos-delivery-tracker
+npm ci
+```
+
+Create a local environment file:
+
+```bash
+# macOS/Linux
+cp .env.example .env.local
+
+# Windows PowerShell
+Copy-Item .env.example .env.local
+```
+
+Start the application:
+
+```bash
+npm run dev
+```
+
+Open [http://localhost:3000](http://localhost:3000). The operations dashboard works immediately. For a production-equivalent backend, provision the D1 binding from `.openai/hosting.json`, apply the included migration, and seed business configuration.
+
+### Database setup
+
+The initial D1/SQLite migration is checked in at `drizzle/0001_initial.sql`. Apply it to your configured D1 database, then seed:
+
+1. An admin, a customer, and an agent in `users`.
+2. Zones and postal-code areas.
+3. B2B and B2C rate cards for every required zone pair.
+4. COD surcharges for B2B and B2C.
+5. Agent coordinates, availability, and current zone.
+
+The Drizzle data model is in `db/schema.ts`. To generate future migrations after schema changes:
+
+```bash
+npm run db:generate
+```
+
+### Verify the install
+
+```bash
+npm run lint
+npm run build
+```
+
+## Environment variables
+
+| Variable | Required | Use |
+| --- | --- | --- |
+| `RESEND_API_KEY` | No | Sends customer status emails through Resend. |
+| `TWILIO_ACCOUNT_SID` | No | Twilio account ID for SMS. |
+| `TWILIO_AUTH_TOKEN` | No | Twilio credential for SMS. |
+| `TWILIO_FROM_NUMBER` | No | Twilio sender number. |
+| `APP_BASE_URL` | No | Public URL used by notification links. |
+
+Without provider credentials, notifications remain auditable as queued instead of pretending they were delivered.
 
 ## Rate calculation
 
-1. Resolve pickup and drop postal codes through `areas` to their zones.
-2. Calculate volumetric kg as `length_cm × breadth_cm × height_cm ÷ 5000`.
+1. Resolve pickup and drop postal codes through `areas` to configured zones.
+2. Calculate volumetric kg: `length_cm × breadth_cm × height_cm ÷ 5000`.
 3. Bill `max(actual_weight_kg, volumetric_weight_kg)`.
-4. Select an active `rate_cards` record using customer type plus origin and destination zone; choose the highest applicable `min_weight_kg` band.
-5. Calculate shipping in paise: `base_charge + max(0, billable - min_weight) × per_kg`.
-6. Add the active order-type COD fee only when payment type is `cod`.
+4. Select the active B2B/B2C card by origin and destination zone. The highest applicable weight band wins.
+5. Calculate shipping: `base_charge + max(0, billable_weight - min_weight) × per_kg`.
+6. Add a COD fee only for `cod` payment.
 
-Amounts, zones, areas, rate bands, and COD fees are stored in D1—there are no production pricing constants in the engine.
+All amounts are calculated and stored in paise. A confirmed order saves a price snapshot, so later rate edits do not affect historic charges.
 
-## API reference
+## API
 
 | Endpoint | Role | Purpose |
 | --- | --- | --- |
-| `POST /api/quotes` | public/authenticated | Returns a quote before confirmation. Supply dimensions, actual kg, B2B/B2C, prepaid/COD, and both zone IDs. |
-| `POST /api/orders/:id/auto-assign` | admin | Assigns the closest available agent in the pickup zone; uses Haversine distance then active load. |
-| `POST /api/orders/:id/status` | agent/admin | Enforces the lifecycle and appends an immutable tracking event. Admin can override. |
-| `POST /api/orders/:id/reschedule` | customer/admin | Accepts a requested date only after a failure; clears assignment and appends a history event. |
+| `POST /api/quotes` | quote flow | Calculates a pre-confirmation quote. |
+| `POST /api/orders` | customer/admin | Creates an order and can auto-assign an agent. |
+| `POST /api/orders/:id/auto-assign` | admin | Chooses the closest available pickup-zone agent. |
+| `POST /api/orders/:id/status` | agent/admin | Performs a lifecycle update and appends tracking history. |
+| `POST /api/orders/:id/reschedule` | customer/admin | Records a requested date after failed delivery. |
 
-Sample quote payload:
+Example quote payload:
 
 ```json
 {"pickupZoneId":"zone-w1","dropZoneId":"zone-e2","lengthCm":32,"breadthCm":24,"heightCm":18,"actualWeightKg":1.8,"customerType":"B2C","paymentType":"cod"}
 ```
 
-## Database schema
+## Authorization and lifecycle
 
-`users` and `agents` model access and agent availability/location. `zones` and `areas` resolve addresses. `rate_cards` and `cod_surcharges` are admin-managed commercial configuration. `orders` saves the price snapshot used at confirmation. `tracking_events` is append-only history. `reschedule_requests` records customer recovery requests, while `notifications` supplies an auditable email/SMS delivery log.
+Hosting identity maps to `users.auth_subject`; role checks are enforced on the server. The UI role control illustrates personas only.
 
-Useful indexes cover postal-code lookups, quote-card lookups, customer tracking, status/zone filtering, agent queues, and chronological order histories. Drizzle schema is in `db/schema.ts`.
+Normal lifecycle: `created → picked_up → in_transit → out_for_delivery → delivered`.
 
-## Notification integration
+A live order may transition to `failed`. A customer can request a new date, moving it to `rescheduled`, clearing its existing agent, and appending a permanent tracking event. After approval it returns to `created` and follows normal assignment.
 
-`lib/notifications.ts` is a provider adapter for Resend email and Twilio SMS. On every status transition, invoke it from the transaction/outbox worker and persist one `notifications` row per channel. If credentials are absent, email remains queued rather than silently pretending to send.
+## Project structure
 
-## Delivery lifecycle
+```text
+app/                 Dashboard and API route handlers
+db/schema.ts         Drizzle D1/SQLite data model
+drizzle/             Checked-in database migration
+lib/rate-engine.ts   Volumetric pricing and distance calculations
+lib/notifications.ts Email/SMS provider adapter
+SYSTEM_DESIGN.md     Architecture write-up
+```
 
-`created → picked_up → in_transit → out_for_delivery → delivered`, with `failed` allowed from each in-flight state. A failed order can become `rescheduled`, then return to `created` after approval and auto-assignment. Every action appends to `tracking_events`; historical rows are never updated or deleted.
+## Deployment
+
+The project is configured for Sites/Cloudflare Workers-compatible deployment through `.openai/hosting.json`. Retain that file, configure production secrets in the hosting provider, apply the D1 migration, then publish the built project.
